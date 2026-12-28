@@ -1,0 +1,12 @@
+[project]
+name = "modern-transformer"
+version = "0.1.0"
+description = "20-30M parameter modern decoder-only Transformer (8 layers)"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

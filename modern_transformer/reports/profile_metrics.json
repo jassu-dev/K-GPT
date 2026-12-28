@@ -1,0 +1,117 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5050 Laptop GPU",
+  "vram_gb": 7.53,
+  "compute_capability": "12.0",
+  "pytorch": "2.13.0+cu130",
+  "params": 29369856,
+  "param_memory_bf16_mb": 56.02,
+  "param_memory_fp32_mb": 112.04,
+  "estimated_adamw_mixed_mb": 448.15,
+  "sweep": [
+    {
+      "batch_size": 1,
+      "seq_len": 512,
+      "fwd_ms": 3.644,
+      "bwd_ms": 7.462,
+      "total_ms": 11.106,
+      "tokens_per_sec": 46101.9,
+      "activation_mb": 167.81,
+      "peak_mb": 279.85
+    },
+    {
+      "batch_size": 2,
+      "seq_len": 512,
+      "fwd_ms": 5.323,
+      "bwd_ms": 14.534,
+      "total_ms": 19.857,
+      "tokens_per_sec": 51568.0,
+      "activation_mb": 387.13,
+      "peak_mb": 499.17
+    },
+    {
+      "batch_size": 1,
+      "seq_len": 1024,
+      "fwd_ms": 5.597,
+      "bwd_ms": 14.94,
+      "total_ms": 20.537,
+      "tokens_per_sec": 49861.4,
+      "activation_mb": 389.13,
+      "peak_mb": 501.17
+    },
+    {
+      "batch_size": 2,
+      "seq_len": 1024,
+      "fwd_ms": 11.764,
+      "bwd_ms": 33.12,
+      "total_ms": 44.883,
+      "tokens_per_sec": 45629.4,
+      "activation_mb": 771.77,
+      "peak_mb": 883.81
+    },
+    {
+      "batch_size": 1,
+      "seq_len": 2048,
+      "fwd_ms": 12.851,
+      "bwd_ms": 37.681,
+      "total_ms": 50.532,
+      "tokens_per_sec": 40528.4,
+      "activation_mb": 775.77,
+      "peak_mb": 887.81
+    },
+    {
+      "batch_size": 2,
+      "seq_len": 2048,
+      "fwd_ms": 25.335,
+      "bwd_ms": 82.648,
+      "total_ms": 107.983,
+      "tokens_per_sec": 37931.8,
+      "activation_mb": 1523.04,
+      "peak_mb": 1635.08
+    },
+    {
+      "batch_size": 4,
+      "seq_len": 2048,
+      "fwd_ms": 59.379,
+      "bwd_ms": 166.469,
+      "total_ms": 225.847,
+      "tokens_per_sec": 36272.3,
+      "activation_mb": 3029.59,
+      "peak_mb": 3141.63
+    }
+  ],
+  "attention_backends": [
+    {
+      "backend": "FLASH (enable_gqa)",
+      "fwd_ms": 0.2391,
+      "peak_extra_mb": 2.06
+    },
+    {
+      "backend": "CUDNN (enable_gqa)",
+      "fwd_ms": 0.1416,
+      "peak_extra_mb": 2.0
+    },
+    {
+      "backend": "EFFICIENT (repeat_kv)",
+      "fwd_ms": 0.2333,
+      "peak_extra_mb": 2.0
+    },
+    {
+      "backend": "MATH (enable_gqa)",
+      "fwd_ms": 4.2345,
+      "peak_extra_mb": 166.02
+    },
+    {
+      "backend": "Manual FP32 softmax",
+      "fwd_ms": 3.8237,
+      "peak_extra_mb": 141.02
+    }
+  ],
+  "component_breakdown_ms": {
+    "embed_tokens": 0.023,
+    "rope": 0.0068,
+    "attn_8x": 3.8655,
+    "ffn_8x": 3.1354,
+    "norms_17x": 0.2476,
+    "lm_head": 2.0183
+  }
+}
