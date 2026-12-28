@@ -1,5 +1,7 @@
 import math
 
+from typing import TYPE_CHECKING
+
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
@@ -7,6 +9,9 @@ from torch import Tensor, nn
 from model.config import ModelConfig
 from model.norm import RMSNorm
 from model.rope import apply_rotary_pos_emb
+
+if TYPE_CHECKING:
+    from model.kv_cache import KVCache
 
 
 def repeat_kv(x: Tensor, n_rep: int) -> Tensor:
@@ -133,6 +138,8 @@ class GroupedQueryAttention(nn.Module):
         *,
         attention_mask: Tensor | None = None,
         use_sdpa: bool = True,
+        kv_cache: KVCache | None = None,
+        layer_idx: int = 0,
     ) -> Tensor:
         """Compute causal self-attention over (batch, seq_len, d_model)."""
         if x.ndim != 3 or x.shape[-1] != self.d_model:
@@ -152,30 +159,70 @@ class GroupedQueryAttention(nn.Module):
 
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
 
+        if kv_cache is not None:
+            k, v = kv_cache.update(layer_idx, k, v)
+        k_len = k.shape[2]
+
         dropout_p = self.dropout if self.training else 0.0
         valid_query_rows: Tensor | None = None
 
         if attention_mask is None:
-            if use_sdpa:
-                out = F.scaled_dot_product_attention(
-                    q,
-                    k,
-                    v,
-                    is_causal=True,
-                    dropout_p=dropout_p,
-                    enable_gqa=self.use_gqa,
-                )
+            if k_len == t:
+                # Standard prefill / training path: top-left causal masking matches.
+                if use_sdpa:
+                    out = F.scaled_dot_product_attention(
+                        q,
+                        k,
+                        v,
+                        is_causal=True,
+                        dropout_p=dropout_p,
+                        enable_gqa=self.use_gqa,
+                    )
+                else:
+                    out = scaled_dot_product_attention_manual(
+                        q, k, v, is_causal=True, dropout_p=dropout_p, training=self.training
+                    )
+            elif t == 1:
+                # Single-token incremental decode: all cached keys are in the past.
+                if use_sdpa:
+                    out = F.scaled_dot_product_attention(
+                        q,
+                        k,
+                        v,
+                        is_causal=False,
+                        dropout_p=dropout_p,
+                        enable_gqa=self.use_gqa,
+                    )
+                else:
+                    out = scaled_dot_product_attention_manual(
+                        q, k, v, is_causal=False, dropout_p=dropout_p, training=self.training
+                    )
             else:
-                out = scaled_dot_product_attention_manual(
-                    q, k, v, is_causal=True, dropout_p=dropout_p, training=self.training
-                )
+                # Multi-token chunked decode (t > 1, k_len > t): bottom-right causal mask.
+                offset = k_len - t
+                q_pos = torch.arange(offset, k_len, device=q.device)[:, None]
+                k_pos = torch.arange(k_len, device=q.device)[None, :]
+                causal_mask = (k_pos <= q_pos)[None, None, :, :]
+                if use_sdpa:
+                    out = F.scaled_dot_product_attention(
+                        q,
+                        k,
+                        v,
+                        attn_mask=causal_mask,
+                        dropout_p=dropout_p,
+                        enable_gqa=self.use_gqa,
+                    )
+                else:
+                    out = scaled_dot_product_attention_manual(
+                        q, k, v, attn_mask=causal_mask, dropout_p=dropout_p, training=self.training
+                    )
         else:
             if attention_mask.shape[0] != b:
                 raise ValueError(
                     f"attention_mask batch ({attention_mask.shape[0]}) != input batch ({b})"
                 )
             safe_mask, valid_query_rows = build_causal_padding_mask(
-                attention_mask, q_len=t, k_len=t
+                attention_mask, q_len=t, k_len=k_len
             )
             if use_sdpa:
                 out = F.scaled_dot_product_attention(

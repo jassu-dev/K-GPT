@@ -4,6 +4,7 @@ from torch import Tensor, nn
 
 from model.block import TransformerBlock
 from model.config import ModelConfig
+from model.kv_cache import KVCache
 from model.norm import RMSNorm
 from model.rope import RotaryEmbedding
 
@@ -51,8 +52,21 @@ class TransformerLM(nn.Module):
         attention_mask: Tensor | None = None,
         position_ids: Tensor | None = None,
         use_sdpa: bool = True,
+        kv_cache: KVCache | None = None,
+        logits_to_keep: int | None = None,
     ) -> Tensor:
-        """Compute next-token logits of shape (batch, seq_len, vocab_size)."""
+        """Compute next-token logits of shape (batch, out_len, vocab_size).
+
+        Args:
+            input_ids: Integer token IDs of shape ``(batch, seq_len)``.
+            attention_mask: Optional bool/0-1 token validity mask of shape
+                ``(batch, k_len)`` where ``k_len = kv_cache.seq_len + seq_len``.
+            position_ids: Optional 1D ``(seq_len,)`` or 2D ``(batch, seq_len)`` positions.
+            use_sdpa: Use PyTorch fused SDPA when True, manual FP32 reference otherwise.
+            kv_cache: Optional pre-allocated ``KVCache`` for incremental decoding.
+            logits_to_keep: If set, project only the last ``logits_to_keep`` positions
+                through ``lm_head`` (useful during prefill to avoid wasted compute).
+        """
         if input_ids.ndim != 2:
             raise ValueError(
                 f"Expected 2D input_ids (batch, seq_len), got {tuple(input_ids.shape)}"
@@ -64,13 +78,22 @@ class TransformerLM(nn.Module):
         _, seq_len = input_ids.shape
         if seq_len <= 0:
             raise ValueError(f"seq_len must be positive, got {seq_len}")
+        if logits_to_keep is not None and logits_to_keep <= 0:
+            raise ValueError(f"logits_to_keep must be positive, got {logits_to_keep}")
+
+        start_pos = 0 if kv_cache is None else kv_cache.seq_len
+        if kv_cache is not None and start_pos + seq_len > kv_cache.max_seq_len:
+            raise ValueError(
+                f"Total sequence length ({start_pos + seq_len}) exceeds kv_cache.max_seq_len "
+                f"({kv_cache.max_seq_len})"
+            )
         if (
             self.config.rope_scaling_type == "none"
             and position_ids is None
-            and seq_len > self.config.max_seq_len
+            and start_pos + seq_len > self.config.max_seq_len
         ):
             raise ValueError(
-                f"seq_len ({seq_len}) exceeds max_seq_len ({self.config.max_seq_len}) "
+                f"seq_len ({start_pos + seq_len}) exceeds max_seq_len ({self.config.max_seq_len}) "
                 "with rope_scaling_type='none'"
             )
 
@@ -78,9 +101,26 @@ class TransformerLM(nn.Module):
         if self.config.dropout > 0.0 and self.training:
             x = F.dropout(x, p=self.config.dropout, training=True)
 
-        cos, sin = self.rope(seq_len, position_ids=position_ids)
-        for block in self.blocks:
-            x = block(x, cos, sin, attention_mask=attention_mask, use_sdpa=use_sdpa)
+        if position_ids is not None:
+            cos, sin = self.rope(seq_len, position_ids=position_ids)
+        else:
+            cos, sin = self.rope(seq_len, offset=start_pos)
+
+        for layer_idx, block in enumerate(self.blocks):
+            x = block(
+                x,
+                cos,
+                sin,
+                attention_mask=attention_mask,
+                use_sdpa=use_sdpa,
+                kv_cache=kv_cache,
+                layer_idx=layer_idx,
+            )
+
+        if kv_cache is not None:
+            kv_cache.advance(seq_len)
 
         x = self.norm(x)
+        if logits_to_keep is not None and logits_to_keep < x.shape[1]:
+            x = x[:, -logits_to_keep:, :]
         return self.lm_head(x)

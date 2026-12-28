@@ -1,4 +1,5 @@
 import math
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -8,6 +9,9 @@ from model.attention import GroupedQueryAttention
 from model.config import ModelConfig
 from model.ffn import SwiGLU
 from model.norm import RMSNorm
+
+if TYPE_CHECKING:
+    from model.kv_cache import KVCache
 
 
 class TransformerBlock(nn.Module):
@@ -61,6 +65,8 @@ class TransformerBlock(nn.Module):
         *,
         attention_mask: Tensor | None = None,
         use_sdpa: bool = True,
+        kv_cache: KVCache | None = None,
+        layer_idx: int = 0,
     ) -> Tensor:
         if x.ndim != 3 or x.shape[-1] != self.d_model:
             raise ValueError(
@@ -72,6 +78,8 @@ class TransformerBlock(nn.Module):
             sin,
             attention_mask=attention_mask,
             use_sdpa=use_sdpa,
+            kv_cache=kv_cache,
+            layer_idx=layer_idx,
         )
         if self.dropout > 0.0 and self.training:
             attn_out = F.dropout(attn_out, p=self.dropout, training=True)
