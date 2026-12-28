@@ -50,7 +50,7 @@ class TrainConfig:
     dtype: PrecisionDtype = "bf16"
     compile_model: bool = False
     use_sdpa: bool = True
-    use_chunked_ce: bool = True
+    use_chunked_ce: bool = False
     ce_chunk_size: int = 1024
     tf32: bool = True
     device: str = "auto"

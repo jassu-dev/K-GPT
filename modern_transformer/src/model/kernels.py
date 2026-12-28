@@ -97,9 +97,11 @@ class _FusedSwiGLUFunction(torch.autograd.Function):
         up_c = up.contiguous()
         out = torch.empty_like(gate_c)
         n_elements = gate_c.numel()
-        block_size = 1024
+        block_size = 4096
         grid = (triton.cdiv(n_elements, block_size),)
-        _swiglu_fwd_kernel[grid](gate_c, up_c, out, n_elements, BLOCK_SIZE=block_size)
+        _swiglu_fwd_kernel[grid](
+            gate_c, up_c, out, n_elements, BLOCK_SIZE=block_size, num_warps=8
+        )
         ctx.save_for_backward(gate_c, up_c)
         return out
 
@@ -110,10 +112,10 @@ class _FusedSwiGLUFunction(torch.autograd.Function):
         d_gate = torch.empty_like(gate_c)
         d_up = torch.empty_like(up_c)
         n_elements = gate_c.numel()
-        block_size = 1024
+        block_size = 4096
         grid = (triton.cdiv(n_elements, block_size),)
         _swiglu_bwd_kernel[grid](
-            dy_c, gate_c, up_c, d_gate, d_up, n_elements, BLOCK_SIZE=block_size
+            dy_c, gate_c, up_c, d_gate, d_up, n_elements, BLOCK_SIZE=block_size, num_warps=8
         )
         return d_gate, d_up
 
@@ -149,6 +151,7 @@ if _TRITON_AVAILABLE:
         stride_ot,
         HALF_ROT: tl.constexpr,
         HEAD_DIM: tl.constexpr,
+        TAIL_DIM: tl.constexpr,
         BLOCK_HALF: tl.constexpr,
         BACKWARD: tl.constexpr,
     ) -> None:
@@ -184,10 +187,9 @@ if _TRITON_AVAILABLE:
         tl.store(o_base + HALF_ROT + offs, y2, mask=mask)
 
         # Copy unrotated tail when rotary_dim < d_head (partial RoPE).
-        rot_dim = HALF_ROT * 2
-        tail_dim = HEAD_DIM - rot_dim
-        if tail_dim > 0:
-            for tail_start in tl.static_range(0, tail_dim, BLOCK_HALF):
+        if TAIL_DIM > 0:
+            rot_dim = HALF_ROT * 2
+            for tail_start in range(0, TAIL_DIM, BLOCK_HALF):
                 t_offs = rot_dim + tail_start + offs
                 t_mask = t_offs < HEAD_DIM
                 tv = tl.load(x_base + t_offs, mask=t_mask, other=0.0)
@@ -240,6 +242,7 @@ def _launch_rope_triton(
         out.stride(2),
         HALF_ROT=half_rot,
         HEAD_DIM=d,
+        TAIL_DIM=d - rot_dim,
         BLOCK_HALF=block_half,
         BACKWARD=backward,
     )

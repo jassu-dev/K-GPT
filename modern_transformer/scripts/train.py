@@ -74,6 +74,12 @@ def parse_args() -> argparse.Namespace:
     # Runtime & checkpointing
     p.add_argument("--dtype", choices=("bf16", "fp16", "fp32"), default="bf16")
     p.add_argument("--compile", action="store_true")
+    p.add_argument(
+        "--chunked-ce",
+        action="store_true",
+        help="Use chunked linear cross-entropy to save VRAM on large micro-batches",
+    )
+    p.add_argument("--ce-chunk-size", type=int, default=1024)
     p.add_argument("--device", type=str, default="auto")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--log-interval", type=int, default=10)
@@ -125,6 +131,8 @@ def main() -> None:
             lr_schedule=args.lr_schedule,
             dtype=args.dtype,
             compile_model=args.compile,
+            use_chunked_ce=args.chunked_ce,
+            ce_chunk_size=args.ce_chunk_size,
             device=args.device,
             seed=args.seed,
             log_interval=args.log_interval,
