@@ -54,6 +54,7 @@ class TransformerLM(nn.Module):
         use_sdpa: bool = True,
         kv_cache: KVCache | None = None,
         logits_to_keep: int | None = None,
+        return_hidden: bool = False,
     ) -> Tensor:
         """Compute next-token logits of shape (batch, out_len, vocab_size).
 
@@ -123,4 +124,6 @@ class TransformerLM(nn.Module):
         x = self.norm(x)
         if logits_to_keep is not None and logits_to_keep < x.shape[1]:
             x = x[:, -logits_to_keep:, :]
+        if return_hidden:
+            return x
         return self.lm_head(x)

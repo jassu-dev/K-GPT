@@ -2,6 +2,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from model.config import ModelConfig
+from model.kernels import fused_swiglu
 
 
 class SwiGLU(nn.Module):
@@ -22,7 +23,7 @@ class SwiGLU(nn.Module):
             raise ValueError(
                 f"Expected x with last dim {self.d_model} and ndim >= 2, got {tuple(x.shape)}"
             )
-        hidden = F.silu(self.gate_proj(x)) * self.up_proj(x)
+        hidden = fused_swiglu(self.gate_proj(x), self.up_proj(x))
         out = self.down_proj(hidden)
         if self.dropout > 0.0 and self.training:
             out = F.dropout(out, p=self.dropout, training=True)

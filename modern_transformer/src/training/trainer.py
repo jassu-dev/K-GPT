@@ -13,6 +13,7 @@ from torch.amp import GradScaler
 from torch.utils.data import DataLoader
 
 from model.config import ModelConfig
+from model.kernels import chunked_linear_cross_entropy
 from model.params import count_trainable_parameters
 from model.transformer import TransformerLM
 from training.checkpoint import load_checkpoint, prune_checkpoints, save_checkpoint
@@ -220,12 +221,21 @@ class Trainer:
             dtype=self.autocast_dtype,
             enabled=self.use_autocast,
         ):
-            logits = self.model(x, use_sdpa=self.config.use_sdpa)
-            # Compute cross-entropy in float32 for numerical stability.
-            loss = F.cross_entropy(
-                logits.to(torch.float32).reshape(-1, logits.size(-1)),
-                y.reshape(-1),
-            )
+            if self.config.use_chunked_ce:
+                hidden = self.model(x, use_sdpa=self.config.use_sdpa, return_hidden=True)
+                loss = chunked_linear_cross_entropy(
+                    hidden,
+                    self.raw_model.lm_head.weight,
+                    y,
+                    chunk_size=self.config.ce_chunk_size,
+                )
+            else:
+                logits = self.model(x, use_sdpa=self.config.use_sdpa)
+                # Compute cross-entropy in float32 for numerical stability.
+                loss = F.cross_entropy(
+                    logits.to(torch.float32).reshape(-1, logits.size(-1)),
+                    y.reshape(-1),
+                )
         return loss
 
     @torch.inference_mode()

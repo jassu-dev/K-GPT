@@ -7,6 +7,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from model.config import ModelConfig
+from model.kernels import fused_apply_rotary_pos_emb
 from model.norm import RMSNorm
 from model.rope import apply_rotary_pos_emb
 
@@ -157,7 +158,7 @@ class GroupedQueryAttention(nn.Module):
             q = self.q_norm(q)
             k = self.k_norm(k)
 
-        q, k = apply_rotary_pos_emb(q, k, cos, sin)
+        q, k = fused_apply_rotary_pos_emb(q, k, cos, sin)
 
         if kv_cache is not None:
             k, v = kv_cache.update(layer_idx, k, v)

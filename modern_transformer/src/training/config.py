@@ -50,6 +50,8 @@ class TrainConfig:
     dtype: PrecisionDtype = "bf16"
     compile_model: bool = False
     use_sdpa: bool = True
+    use_chunked_ce: bool = True
+    ce_chunk_size: int = 1024
     tf32: bool = True
     device: str = "auto"
     seed: int = 42
@@ -102,6 +104,8 @@ class TrainConfig:
             )
         if self.dtype not in ("bf16", "fp16", "fp32"):
             raise ValueError(f"Unknown dtype: {self.dtype!r}")
+        if self.ce_chunk_size <= 0:
+            raise ValueError(f"ce_chunk_size must be positive, got {self.ce_chunk_size}")
         if self.log_interval <= 0:
             raise ValueError(f"log_interval must be positive, got {self.log_interval}")
         if self.eval_interval <= 0:
